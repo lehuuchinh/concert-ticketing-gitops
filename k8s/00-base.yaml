@@ -1,0 +1,91 @@
+# Namespace, cấu hình chung và phân quyền.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: flashsale
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flashsale-config
+  namespace: flashsale
+data:
+  RUNTIME: gke
+  REDIS_URL: redis://redis:6379
+  GCP_PROJECT: camai-btl
+  PUBSUB_TOPIC: orders
+  PUBSUB_SUBSCRIPTION: orders-worker
+  BOOKING_URL: http://booking-api:8080
+  CLUSTER_LABEL: "GKE Autopilot · asia-southeast1 · camai-btl"
+  PG_POOL_MAX: "10"
+---
+# booking-api và order-worker dùng SA này. Quyền Pub/Sub cấp qua Workload Identity
+# (scripts/gcp-setup.sh gán roles/pubsub.publisher + subscriber cho principal của SA này).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: flashsale-app
+  namespace: flashsale
+---
+# control-plane dùng SA này để đọc / kill / scale pod qua Kubernetes API.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: flashsale-control
+  namespace: flashsale
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: flashsale-control
+  namespace: flashsale
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "patch", "update"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: flashsale-control
+  namespace: flashsale
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: flashsale-control
+subjects:
+  - kind: ServiceAccount
+    name: flashsale-control
+    namespace: flashsale
+---
+# Đọc node để biết pod nằm ở zone nào.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: flashsale-node-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: flashsale-node-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: flashsale-node-reader
+subjects:
+  - kind: ServiceAccount
+    name: flashsale-control
+    namespace: flashsale

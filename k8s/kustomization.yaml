@@ -1,0 +1,14 @@
+# ArgoCD theo dõi thư mục này. Mọi thay đổi trên cluster đều bắt đầu bằng một commit ở đây.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - 00-base.yaml
+  - 10-data.yaml
+  - 20-apps.yaml
+
+# Một image dùng chung cho mọi service. GitHub Actions sửa dòng newTag sau mỗi lần build thành công
+# (tag = 7 ký tự đầu của commit trong repo concert-ticketing).
+images:
+  - name: app
+    newName: asia-southeast1-docker.pkg.dev/camai-btl/flashsale/app
+    newTag: "20261107-193334"

@@ -1,0 +1,37 @@
+# Khai báo cho ArgoCD: "cluster phải luôn giống thư mục k8s/ trên nhánh main của repo này".
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: concert-ticketing
+  namespace: argocd
+  annotations:
+    # So sánh bằng dry-run phía server: các trường GKE Autopilot tự thêm vào sẽ không bị coi là lệch.
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/lehuuchinh/concert-ticketing-gitops.git
+    targetRevision: main
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: flashsale
+  syncPolicy:
+    automated:
+      prune: true # xóa khỏi git => xóa khỏi cluster
+      selfHeal: true # ai sửa tay trên cluster => kéo về giống git
+    syncOptions:
+      # Khi sync vì lý do khác (image mới…) cũng KHÔNG ghi đè các trường bị bỏ qua bên dưới.
+      - RespectIgnoreDifferences=true
+  # Số pod do hệ thống tự quyết, không phải git:
+  #   - HPA tăng/giảm booking-api (2 → 12)
+  #   - nút +/− trên dashboard scale order-worker, loadgen
+  #   - scripts/pause.sh, resume.sh đưa mọi thứ về 0 rồi bật lại
+  # Lần tạo đầu tiên vẫn lấy số pod trong git; sau đó ArgoCD không đụng tới nữa.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers: [/spec/replicas]
+    - group: apps
+      kind: StatefulSet
+      jsonPointers: [/spec/replicas]

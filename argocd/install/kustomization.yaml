@@ -1,0 +1,54 @@
+# Cài ArgoCD (bản chính thức, cố định phiên bản) + chỉnh cho hợp với GKE Autopilot.
+#   kubectl apply --server-side --force-conflicts -k argocd/install
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.4/manifests/install.yaml
+
+patches:
+  # 1) Bỏ thành phần không dùng: đăng nhập SSO (dex), gửi thông báo, ApplicationSet.
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: argocd-dex-server }
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: argocd-notifications-controller }
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: argocd-applicationset-controller }
+
+  # 2) Autopilot tính tiền theo tài nguyên pod XIN. Bản gốc không khai báo nên Autopilot gán
+  #    mặc định 0,5 vCPU + 2 GiB cho mỗi container. Khai báo nhỏ lại: tổng ~0,5 vCPU, ~1,1 GiB.
+  - target: { kind: StatefulSet, name: argocd-application-controller }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/resources
+        value: { requests: { cpu: 250m, memory: 512Mi }, limits: { cpu: 500m, memory: 512Mi } }
+  - target: { kind: Deployment, name: argocd-repo-server }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/resources
+        value: { requests: { cpu: 100m, memory: 256Mi }, limits: { cpu: 500m, memory: 256Mi } }
+      - op: add
+        path: /spec/template/spec/initContainers/0/resources
+        value: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 50m, memory: 64Mi } }
+  - target: { kind: Deployment, name: argocd-server }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/resources
+        value: { requests: { cpu: 100m, memory: 256Mi }, limits: { cpu: 250m, memory: 256Mi } }
+  - target: { kind: Deployment, name: argocd-redis }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/resources
+        value: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 100m, memory: 64Mi } }
+      - op: add
+        path: /spec/template/spec/initContainers/0/resources
+        value: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 50m, memory: 64Mi } }

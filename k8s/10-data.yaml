@@ -1,0 +1,93 @@
+# Tầng dữ liệu: Redis (tồn kho + điều phối) và PostgreSQL (đơn hàng), mỗi cái 1 StatefulSet có ổ đĩa riêng.
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: flashsale
+  labels: { app: redis, app.kubernetes.io/part-of: flashsale }
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379, targetPort: 6379 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: flashsale
+spec:
+  serviceName: redis
+  replicas: 1
+  selector:
+    matchLabels: { app: redis }
+  template:
+    metadata:
+      labels: { app: redis, app.kubernetes.io/part-of: flashsale }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          # AOF: ghi log mọi lệnh ra đĩa, pod Redis restart không mất tồn kho.
+          args: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", ""]
+          ports: [{ containerPort: 6379 }]
+          resources:
+            requests: { cpu: 500m, memory: 512Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          readinessProbe:
+            exec: { command: ["redis-cli", "ping"] }
+            periodSeconds: 5
+          volumeMounts: [{ name: data, mountPath: /data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: standard-rwo
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: flashsale
+  labels: { app: postgres, app.kubernetes.io/part-of: flashsale }
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432, targetPort: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: flashsale
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres, app.kubernetes.io/part-of: flashsale }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          args: ["-c", "max_connections=300"]
+          env:
+            - { name: POSTGRES_USER, value: flashsale }
+            - { name: POSTGRES_DB, value: flashsale }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: flashsale-secrets, key: pg-password } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports: [{ containerPort: 5432 }]
+          resources:
+            requests: { cpu: "1", memory: 1Gi }
+            limits: { cpu: "1", memory: 1Gi }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "flashsale"] }
+            periodSeconds: 5
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: standard-rwo
+        resources: { requests: { storage: 5Gi } }
