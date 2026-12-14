@@ -11,4 +11,4 @@ resources:
 images:
   - name: app
     newName: asia-southeast1-docker.pkg.dev/camai-btl/flashsale/app
-    newTag: "f5acb44"
+    newTag: "5a5cd09"
