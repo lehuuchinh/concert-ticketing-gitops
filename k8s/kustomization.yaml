@@ -23,4 +23,4 @@ configMapGenerator:
 images:
   - name: app
     newName: asia-southeast1-docker.pkg.dev/camai-btl/flashsale/app
-    newTag: "c224034"
+    newTag: "14532cf"
