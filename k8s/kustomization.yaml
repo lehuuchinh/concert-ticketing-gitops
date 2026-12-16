@@ -3,8 +3,20 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - 00-base.yaml
-  - 10-data.yaml
+  - 10-redis.yaml
+  - 11-postgres.yaml
   - 20-apps.yaml
+
+# Tên ConfigMap có kèm mã băm nội dung: đổi cấu hình thì tên đổi, các pod tự khởi động lại để nhận cấu hình mới.
+configMapGenerator:
+  - name: flashsale-config
+    namespace: flashsale
+    envs: [config.env]
+  - name: redis-ha-scripts
+    namespace: flashsale
+    files:
+      - redis/start-redis.sh
+      - redis/start-sentinel.sh
 
 # Một image dùng chung cho mọi service. GitHub Actions sửa dòng newTag sau mỗi lần build thành công
 # (tag = 7 ký tự đầu của commit trong repo concert-ticketing).

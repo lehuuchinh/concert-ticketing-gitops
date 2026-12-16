@@ -4,21 +4,6 @@ kind: Namespace
 metadata:
   name: flashsale
 ---
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: flashsale-config
-  namespace: flashsale
-data:
-  RUNTIME: gke
-  REDIS_URL: redis://redis:6379
-  GCP_PROJECT: camai-btl
-  PUBSUB_TOPIC: orders
-  PUBSUB_SUBSCRIPTION: orders-worker
-  BOOKING_URL: http://booking-api:8080
-  CLUSTER_LABEL: "GKE Autopilot · asia-southeast1 · camai-btl"
-  PG_POOL_MAX: "10"
----
 # booking-api và order-worker dùng SA này. Quyền Pub/Sub cấp qua Workload Identity
 # (scripts/gcp-setup.sh gán roles/pubsub.publisher + subscriber cho principal của SA này).
 apiVersion: v1

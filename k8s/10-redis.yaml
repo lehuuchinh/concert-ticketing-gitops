@@ -1,0 +1,208 @@
+# Cụm Redis: 1 bản chính + 2 bản sao, và 3 Sentinel ở pod riêng.
+# Bản chính chết: ít nhất 2 Sentinel đồng ý thì bầu bản sao có dữ liệu mới nhất lên thay.
+# Sentinel không đặt chung pod với Redis: pod không gọi được vào IP Service của chính nó,
+# nên Sentinel đi kèm bản chính sẽ luôn tưởng bản chính đã chết.
+#
+# Mỗi pod có một Service riêng để có IP CỐ ĐỊNH, không đổi khi pod bị tạo lại.
+# Tên Service có đuôi "-ip" để khác tên pod: trong pod, Kubernetes đã ghi sẵn tên pod vào /etc/hosts
+# (trỏ tới IP tạm của pod), trùng tên thì nút sẽ tra ra IP tạm đó và không nhận ra chính mình.
+# Không dùng tên DNS của pod: pod chết thì tên biến mất, Sentinel bị đứng khi dò tên và không bầu được.
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-ha
+  namespace: flashsale
+  labels: { app: redis-ha, app.kubernetes.io/part-of: flashsale }
+spec:
+  clusterIP: None
+  selector: { app: redis-ha }
+  ports: [{ port: 6379 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-ha-0-ip
+  namespace: flashsale
+  labels: { app: redis-ha, app.kubernetes.io/part-of: flashsale }
+spec:
+  publishNotReadyAddresses: true
+  selector: { statefulset.kubernetes.io/pod-name: redis-ha-0 }
+  ports: [{ port: 6379 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-ha-1-ip
+  namespace: flashsale
+  labels: { app: redis-ha, app.kubernetes.io/part-of: flashsale }
+spec:
+  publishNotReadyAddresses: true
+  selector: { statefulset.kubernetes.io/pod-name: redis-ha-1 }
+  ports: [{ port: 6379 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-ha-2-ip
+  namespace: flashsale
+  labels: { app: redis-ha, app.kubernetes.io/part-of: flashsale }
+spec:
+  publishNotReadyAddresses: true
+  selector: { statefulset.kubernetes.io/pod-name: redis-ha-2 }
+  ports: [{ port: 6379 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis-ha
+  namespace: flashsale
+spec:
+  serviceName: redis-ha
+  replicas: 3
+  podManagementPolicy: Parallel # bật cùng lúc, không chờ lần lượt
+  selector:
+    matchLabels: { app: redis-ha }
+  template:
+    metadata:
+      labels: { app: redis-ha, app.kubernetes.io/part-of: flashsale }
+    spec:
+      securityContext: { runAsUser: 999, runAsGroup: 1000, fsGroup: 1000 }
+      # Ưu tiên mỗi nút Redis một máy: mất một máy chỉ mất một nút.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: redis-ha } }
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          command: ["sh", "/scripts/start-redis.sh"]
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - { name: SELF, value: $(POD_NAME)-ip }
+            - { name: FIRST_MASTER, value: redis-ha-0-ip }
+            - { name: SENTINELS, value: "sentinel-0-ip sentinel-1-ip sentinel-2-ip" }
+          ports: [{ containerPort: 6379 }]
+          resources:
+            requests: { cpu: 500m, memory: 768Mi }
+            limits: { cpu: 500m, memory: 768Mi }
+          readinessProbe:
+            exec: { command: ["redis-cli", "ping"] }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: scripts, mountPath: /scripts }
+      volumes:
+        - name: scripts
+          configMap: { name: redis-ha-scripts }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: standard-rwo
+        resources: { requests: { storage: 1Gi } }
+---
+# Google bảo trì máy thì chỉ được dừng từng nút Redis một, luôn còn đủ đa số.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: redis-ha
+  namespace: flashsale
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app: redis-ha } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sentinel-0-ip
+  namespace: flashsale
+  labels: { app: sentinel, app.kubernetes.io/part-of: flashsale }
+spec:
+  publishNotReadyAddresses: true
+  selector: { statefulset.kubernetes.io/pod-name: sentinel-0 }
+  ports: [{ port: 26379 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sentinel-1-ip
+  namespace: flashsale
+  labels: { app: sentinel, app.kubernetes.io/part-of: flashsale }
+spec:
+  publishNotReadyAddresses: true
+  selector: { statefulset.kubernetes.io/pod-name: sentinel-1 }
+  ports: [{ port: 26379 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sentinel-2-ip
+  namespace: flashsale
+  labels: { app: sentinel, app.kubernetes.io/part-of: flashsale }
+spec:
+  publishNotReadyAddresses: true
+  selector: { statefulset.kubernetes.io/pod-name: sentinel-2 }
+  ports: [{ port: 26379 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sentinel
+  namespace: flashsale
+spec:
+  serviceName: redis-ha
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app: sentinel }
+  template:
+    metadata:
+      labels: { app: sentinel, app.kubernetes.io/part-of: flashsale }
+    spec:
+      securityContext: { runAsUser: 999, runAsGroup: 1000, fsGroup: 1000 }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: sentinel } }
+      containers:
+        - name: sentinel
+          image: redis:7.4-alpine
+          command: ["sh", "/scripts/start-sentinel.sh"]
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - { name: SELF, value: $(POD_NAME)-ip }
+            - { name: FIRST_MASTER, value: redis-ha-0-ip }
+          ports: [{ containerPort: 26379 }]
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          readinessProbe:
+            exec: { command: ["redis-cli", "-p", "26379", "ping"] }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - { name: data, mountPath: /data } # sentinel.conf: bật lại vẫn nhớ ai là bản chính
+            - { name: scripts, mountPath: /scripts }
+      volumes:
+        - name: scripts
+          configMap: { name: redis-ha-scripts }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: standard-rwo
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sentinel
+  namespace: flashsale
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app: sentinel } }

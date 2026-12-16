@@ -6,7 +6,7 @@ metadata:
   name: booking-api
   namespace: flashsale
 spec:
-  replicas: 2
+  # Không ghi replicas: số pod do HPA quyết định.
   selector:
     matchLabels: { app: booking-api }
   template:
@@ -42,13 +42,22 @@ spec:
           resources:
             requests: { cpu: 250m, memory: 256Mi }
             limits: { cpu: 500m, memory: 256Mi }
-          readinessProbe:
+          # Chờ khởi động xong (nối được Redis) rồi hai probe dưới mới bắt đầu tính.
+          startupProbe:
             httpGet: { path: /healthz, port: 8080 }
             periodSeconds: 2
-            failureThreshold: 1
+            failureThreshold: 60
+          # Trước đây trượt MỘT lần là bị loại khỏi Service. Lúc quá tải pod trả lời chậm, bị loại hàng loạt,
+          # tải dồn sang pod còn lại làm chúng bị loại nốt (3.000 kết nối: còn 0-5 pod). Giờ phải trượt 3 lần liền.
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 3
           livenessProbe:
             tcpSocket: { port: 8080 }
             periodSeconds: 10
+            timeoutSeconds: 5
             failureThreshold: 3
 ---
 apiVersion: v1
@@ -68,7 +77,7 @@ metadata:
   namespace: flashsale
 spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: booking-api }
-  minReplicas: 5
+  minReplicas: 3
   maxReplicas: 12
   metrics:
     - type: Resource

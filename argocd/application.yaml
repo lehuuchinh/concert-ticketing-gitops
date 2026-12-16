@@ -24,7 +24,7 @@ spec:
       # Khi sync vì lý do khác (image mới…) cũng KHÔNG ghi đè các trường bị bỏ qua bên dưới.
       - RespectIgnoreDifferences=true
   # Số pod do hệ thống tự quyết, không phải git:
-  #   - HPA tăng/giảm booking-api (2 → 12)
+  #   - HPA tăng/giảm booking-api (3 → 12)
   #   - nút +/− trên dashboard scale order-worker, loadgen
   #   - scripts/pause.sh, resume.sh đưa mọi thứ về 0 rồi bật lại
   # Lần tạo đầu tiên vẫn lấy số pod trong git; sau đó ArgoCD không đụng tới nữa.

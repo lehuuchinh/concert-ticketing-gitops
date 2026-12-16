@@ -9,9 +9,12 @@ Mã nguồn ở repo [`concert-ticketing`](https://github.com/lehuuchinh/concert
 ```
 k8s/                      ArgoCD theo dõi thư mục này
   kustomization.yaml      danh sách manifest + image đang chạy (CI tự sửa dòng newTag)
-  00-base.yaml            namespace, ConfigMap, ServiceAccount, phân quyền
-  10-data.yaml            Redis, PostgreSQL (StatefulSet + ổ đĩa)
+  config.env              cấu hình chung; đổi file này thì các pod tự khởi động lại
+  00-base.yaml            namespace, ServiceAccount, phân quyền
+  10-redis.yaml           cụm Redis (1 bản chính + 2 bản sao) và 3 Sentinel
+  11-postgres.yaml        PostgreSQL (StatefulSet + ổ đĩa)
   20-apps.yaml            booking-api (+HPA), order-worker, loadgen, control-plane
+  redis/                  script khởi động Redis và Sentinel, pipeline chép từ repo mã nguồn sang
 argocd/
   install/                cài ArgoCD v3.6.4, đã chỉnh tài nguyên cho GKE Autopilot
   application.yaml        khai báo Application "concert-ticketing"
@@ -45,7 +48,7 @@ push code ─► GitHub Actions (repo concert-ticketing)
 `argocd/application.yaml` bỏ qua trường `replicas` của mọi Deployment/StatefulSet
 (`ignoreDifferences` + `RespectIgnoreDifferences=true`), vì số pod được thay đổi bởi:
 
-- **HPA**: `booking-api` tự tăng 2 → 12 pod theo CPU,
+- **HPA**: `booking-api` tự tăng 3 → 12 pod theo CPU,
 - **dashboard**: nút +/− scale `order-worker`, `loadgen` (demo chịu lỗi, dồn hàng đợi),
 - **`pause.sh` / `resume.sh`**: đưa mọi thứ về 0 để tiết kiệm chi phí.
 
